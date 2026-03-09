@@ -1,0 +1,853 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Table Extractor — PDF/PNG → Excel</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg: #0d0f14;
+        --surface: #13161e;
+        --surface2: #1a1e29;
+        --border: #252a38;
+        --accent: #4fffb0;
+        --accent2: #7b6cff;
+        --accent3: #ff6c6c;
+        --gold: #f5a623;
+        --text: #e8eaf0;
+        --muted: #6b7280;
+        --mono: "DM Mono", monospace;
+        --sans: "Syne", sans-serif;
+      }
+
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow-x: hidden;
+      }
+
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(79, 255, 176, 0.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(79, 255, 176, 0.03) 1px, transparent 1px);
+        background-size: 48px 48px;
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      .container {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        max-width: 700px;
+        padding: 2rem 1.5rem;
+      }
+
+      header {
+        margin-bottom: 2.5rem;
+        text-align: center;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        background: rgba(79, 255, 176, 0.08);
+        border: 1px solid rgba(79, 255, 176, 0.2);
+        border-radius: 100px;
+        padding: 0.3rem 1rem;
+        font-family: var(--mono);
+        font-size: 0.72rem;
+        color: var(--accent);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        margin-bottom: 1.25rem;
+      }
+
+      .badge::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+        animation: pulse 2s infinite;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.4;
+          transform: scale(0.8);
+        }
+      }
+
+      h1 {
+        font-size: clamp(2rem, 5vw, 2.8rem);
+        font-weight: 800;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        background: linear-gradient(
+          135deg,
+          #e8eaf0 0%,
+          #4fffb0 60%,
+          #7b6cff 100%
+        );
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+        margin-bottom: 0.75rem;
+      }
+
+      .subtitle {
+        color: var(--muted);
+        font-size: 0.95rem;
+        font-weight: 400;
+        line-height: 1.6;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 2rem;
+        margin-bottom: 1rem;
+      }
+
+      /* Drop zone */
+      .drop-zone {
+        border: 2px dashed var(--border);
+        border-radius: 12px;
+        padding: 3rem 2rem;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.25s ease;
+        position: relative;
+        overflow: hidden;
+      }
+
+      .drop-zone:hover,
+      .drop-zone.drag-over {
+        border-color: var(--accent);
+        background: rgba(79, 255, 176, 0.04);
+      }
+
+      .drop-icon {
+        font-size: 2rem;
+        margin-bottom: 0.75rem;
+      }
+      .drop-text {
+        font-size: 1rem;
+        font-weight: 600;
+        margin-bottom: 0.4rem;
+      }
+      .drop-sub {
+        font-size: 0.8rem;
+        color: var(--muted);
+        font-family: var(--mono);
+      }
+
+      #file-input {
+        display: none;
+      }
+
+      .file-preview {
+        display: none;
+        align-items: center;
+        gap: 1rem;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 1rem 1.25rem;
+        margin-top: 1rem;
+      }
+      .file-preview.visible {
+        display: flex;
+      }
+      .file-icon {
+        font-size: 1.6rem;
+        flex-shrink: 0;
+      }
+      .file-info {
+        flex: 1;
+        min-width: 0;
+      }
+      .file-name {
+        font-family: var(--mono);
+        font-size: 0.82rem;
+        color: var(--accent);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .file-size {
+        font-family: var(--mono);
+        font-size: 0.72rem;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .remove-btn {
+        background: none;
+        border: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 1.2rem;
+        padding: 0.25rem;
+        transition: color 0.2s;
+      }
+      .remove-btn:hover {
+        color: var(--accent3);
+      }
+
+      /* Options */
+      .options-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        margin-top: 1.5rem;
+      }
+
+      .option-group label {
+        display: block;
+        font-size: 0.72rem;
+        font-family: var(--mono);
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin-bottom: 0.5rem;
+      }
+
+      .option-group select {
+        width: 100%;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 0.85rem;
+        padding: 0.65rem 2.2rem 0.65rem 0.9rem;
+        appearance: none;
+        cursor: pointer;
+        transition: border-color 0.2s;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b7280' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.9rem center;
+      }
+      .option-group select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+
+      /* Claude Vision panel */
+      #claude-panel {
+        display: none;
+        margin-top: 1.25rem;
+        background: rgba(245, 166, 35, 0.06);
+        border: 1px solid rgba(245, 166, 35, 0.25);
+        border-radius: 12px;
+        padding: 1.25rem;
+      }
+      #claude-panel.visible {
+        display: block;
+      }
+
+      .claude-header {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        margin-bottom: 0.75rem;
+      }
+      .claude-badge {
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        background: rgba(245, 166, 35, 0.15);
+        color: var(--gold);
+        border: 1px solid rgba(245, 166, 35, 0.3);
+        border-radius: 100px;
+        padding: 0.2rem 0.6rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+      .claude-title {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: var(--gold);
+      }
+
+      .claude-info {
+        font-size: 0.82rem;
+        color: var(--muted);
+        line-height: 1.6;
+        margin-bottom: 1rem;
+      }
+      .claude-info strong {
+        color: var(--text);
+      }
+      .claude-info a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .claude-info a:hover {
+        text-decoration: underline;
+      }
+
+      .api-key-wrap {
+        position: relative;
+      }
+      .api-key-wrap input {
+        width: 100%;
+        background: var(--surface2);
+        border: 1px solid rgba(245, 166, 35, 0.3);
+        border-radius: 8px;
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 0.82rem;
+        padding: 0.7rem 3rem 0.7rem 0.9rem;
+        transition: border-color 0.2s;
+      }
+      .api-key-wrap input:focus {
+        outline: none;
+        border-color: var(--gold);
+      }
+      .api-key-wrap input::placeholder {
+        color: var(--muted);
+      }
+
+      .toggle-key {
+        position: absolute;
+        right: 0.75rem;
+        top: 50%;
+        transform: translateY(-50%);
+        background: none;
+        border: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 1rem;
+        padding: 0.25rem;
+        transition: color 0.2s;
+      }
+      .toggle-key:hover {
+        color: var(--text);
+      }
+
+      .key-note {
+        font-family: var(--mono);
+        font-size: 0.7rem;
+        color: var(--muted);
+        margin-top: 0.5rem;
+      }
+      .key-note span {
+        color: var(--accent3);
+      }
+
+      /* Submit */
+      .submit-btn {
+        width: 100%;
+        margin-top: 1.5rem;
+        padding: 1rem;
+        background: linear-gradient(135deg, var(--accent) 0%, #00d4aa 100%);
+        color: #0d0f14;
+        border: none;
+        border-radius: 10px;
+        font-family: var(--sans);
+        font-size: 0.95rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+      }
+      .submit-btn:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 8px 32px rgba(79, 255, 176, 0.25);
+      }
+      .submit-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      /* Status */
+      #status {
+        display: none;
+        margin-top: 1.5rem;
+      }
+
+      .progress-bar-wrap {
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 100px;
+        height: 6px;
+        overflow: hidden;
+        margin-bottom: 0.75rem;
+      }
+      .progress-bar {
+        height: 100%;
+        background: linear-gradient(90deg, var(--accent), var(--accent2));
+        border-radius: 100px;
+        width: 0%;
+        transition: width 0.4s ease;
+      }
+      .status-text {
+        font-family: var(--mono);
+        font-size: 0.8rem;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      /* Result */
+      #result {
+        display: none;
+        background: var(--surface);
+        border: 1px solid rgba(79, 255, 176, 0.3);
+        border-radius: 16px;
+        padding: 2rem;
+        text-align: center;
+        margin-top: 1rem;
+      }
+      .result-icon {
+        font-size: 2.5rem;
+        margin-bottom: 1rem;
+      }
+      .result-title {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: var(--accent);
+        margin-bottom: 0.5rem;
+      }
+      .result-meta {
+        font-family: var(--mono);
+        font-size: 0.78rem;
+        color: var(--muted);
+        margin-bottom: 1.5rem;
+        line-height: 1.8;
+      }
+      .result-meta span {
+        color: var(--text);
+      }
+
+      .download-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        background: rgba(79, 255, 176, 0.1);
+        border: 1px solid rgba(79, 255, 176, 0.4);
+        color: var(--accent);
+        font-family: var(--mono);
+        font-size: 0.85rem;
+        padding: 0.75rem 1.75rem;
+        border-radius: 8px;
+        text-decoration: none;
+        transition: all 0.2s;
+        cursor: pointer;
+      }
+      .download-btn:hover {
+        background: rgba(79, 255, 176, 0.18);
+        transform: translateY(-1px);
+      }
+
+      #error {
+        display: none;
+        background: rgba(255, 108, 108, 0.08);
+        border: 1px solid rgba(255, 108, 108, 0.3);
+        border-radius: 10px;
+        padding: 1rem 1.25rem;
+        margin-top: 1rem;
+        font-family: var(--mono);
+        font-size: 0.82rem;
+        color: var(--accent3);
+      }
+
+      .reset-link {
+        display: block;
+        text-align: center;
+        margin-top: 1.25rem;
+        font-family: var(--mono);
+        font-size: 0.78rem;
+        color: var(--gold);
+        cursor: pointer;
+        transition: color 0.2s;
+      }
+      .reset-link:hover {
+        color: var(--text);
+      }
+
+      .info-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        justify-content: center;
+        margin-top: 2rem;
+      }
+      .tag {
+        font-family: var(--mono);
+        font-size: 0.72rem;
+        color: var(--muted);
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 0.3rem 0.7rem;
+      }
+      .tag.pro {
+        color: var(--gold);
+        background: rgba(245, 166, 35, 0.08);
+        border-color: rgba(245, 166, 35, 0.2);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <div class="badge">ponITech tool</div>
+        <h1>Table Extractor</h1>
+        <p class="subtitle">
+          Upload a PDF or image containing a table — get a clean Excel file.<br />Supports
+          Latin &amp; Cyrillic text.
+        </p>
+      </header>
+
+      <div class="card">
+        <div class="drop-zone" id="drop-zone">
+          <input type="file" id="file-input" accept=".pdf,.png,.jpg,.jpeg" />
+          <div class="drop-icon">📄</div>
+          <div class="drop-text">Drop your file here</div>
+          <div class="drop-sub">PDF · PNG · JPG — up to 20 MB</div>
+        </div>
+
+        <div class="file-preview" id="file-preview">
+          <div class="file-icon" id="file-type-icon">📄</div>
+          <div class="file-info">
+            <div class="file-name" id="file-name-display"></div>
+            <div class="file-size" id="file-size-display"></div>
+          </div>
+          <button class="remove-btn" id="remove-file">✕</button>
+        </div>
+
+        <div class="options-grid">
+          <div class="option-group">
+            <label>Script / Language</label>
+            <select id="language">
+              <option value="both">Latin + Cyrillic</option>
+              <option value="latin">Latin / English</option>
+              <option value="cyrillic">Cyrillic (SR/RU)</option>
+            </select>
+          </div>
+          <div class="option-group">
+            <label>Extraction Method</label>
+            <select id="method">
+              <option value="auto">Auto (smart detect)</option>
+              <option value="native">Native PDF text</option>
+              <option value="ocr">OCR — Tesseract (free)</option>
+              <option value="claude">✨ Claude Vision (best quality)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Claude Vision panel — shown only when Claude is selected -->
+        <div id="claude-panel">
+          <div class="claude-header">
+            <span class="claude-title">✨ Claude Vision</span>
+            <span class="claude-badge">Paid feature</span>
+          </div>
+          <p class="claude-info">
+            Claude Vision uses AI to extract even the most complex tables —
+            merged cells, multi-line headers, rotated text, mixed scripts.<br /><br />
+            <strong>This uses your own Anthropic API credits.</strong><br />
+            Cost: ~$0.01–0.03 per image (Haiku model).<br />
+            Get an API key at
+            <a href="https://platform.claude.com" target="_blank"
+              >platform.claude.com</a
+            >
+            → API keys.
+          </p>
+          <p
+            class="claude-info"
+            style="
+              color: #f5a623;
+              border-top: 1px solid rgba(245, 166, 35, 0.2);
+              padding-top: 0.75rem;
+              margin-top: 0.25rem;
+            "
+          >
+            ⚠ For tables with complex merged or multi-level headers, data will
+            be correctly extracted but
+            <strong style="color: red"
+              >column alignment may need manual adjustment in Excel!</strong
+            >
+          </p>
+          <div class="api-key-wrap">
+            <input
+              type="password"
+              id="api-key-input"
+              placeholder="sk-ant-api03-..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="toggle-key" id="toggle-key" title="Show/hide key">
+              👁
+            </button>
+          </div>
+          <p class="key-note">
+            <span>🔒</span> Your key is sent directly to Anthropic and never
+            stored on our server.
+          </p>
+        </div>
+
+        <button class="submit-btn" id="extract-btn" disabled>
+          <span>⚡</span> Extract to Excel
+        </button>
+
+        <div id="status">
+          <div class="progress-bar-wrap">
+            <div class="progress-bar" id="progress-bar"></div>
+          </div>
+          <div class="status-text" id="status-text">Uploading...</div>
+        </div>
+
+        <div id="error"></div>
+      </div>
+
+      <div id="result">
+        <div class="result-icon">✅</div>
+        <div class="result-title">Extraction complete!</div>
+        <div class="result-meta" id="result-meta"></div>
+        <a class="download-btn" id="download-link">⬇ Download Excel file</a>
+        <span class="reset-link" id="reset-btn">← Extract another file</span>
+        <span
+          class="reset-link"
+          id="clear-btn"
+          style="color: var(--accent3); margin-top: 0.25rem"
+          >🗑 Clear all & start over</span
+        >
+      </div>
+
+      <div class="info-tags">
+        <span class="tag">pdfplumber</span>
+        <span class="tag">pytesseract</span>
+        <span class="tag">openpyxl</span>
+        <span class="tag">srp / srp_latn / rus / eng</span>
+        <span class="tag pro">✨ Claude Vision API</span>
+      </div>
+    </div>
+
+    <script>
+      const dropZone = document.getElementById("drop-zone");
+      const fileInput = document.getElementById("file-input");
+      const filePreview = document.getElementById("file-preview");
+      const fileNameDisp = document.getElementById("file-name-display");
+      const fileSizeDisp = document.getElementById("file-size-display");
+      const fileTypeIcon = document.getElementById("file-type-icon");
+      const removeBtn = document.getElementById("remove-file");
+      const extractBtn = document.getElementById("extract-btn");
+      const methodSel = document.getElementById("method");
+      const claudePanel = document.getElementById("claude-panel");
+      const apiKeyInput = document.getElementById("api-key-input");
+      const toggleKey = document.getElementById("toggle-key");
+      const statusEl = document.getElementById("status");
+      const progressBar = document.getElementById("progress-bar");
+      const statusText = document.getElementById("status-text");
+      const resultEl = document.getElementById("result");
+      const resultMeta = document.getElementById("result-meta");
+      const downloadLink = document.getElementById("download-link");
+      const errorEl = document.getElementById("error");
+      const resetBtn = document.getElementById("reset-btn");
+
+      let selectedFile = null;
+
+      function formatSize(bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+      }
+
+      function setFile(file) {
+        selectedFile = file;
+        fileNameDisp.textContent = file.name;
+        fileSizeDisp.textContent = formatSize(file.size);
+        fileTypeIcon.textContent = file.name.endsWith(".pdf") ? "📋" : "🖼️";
+        filePreview.classList.add("visible");
+        dropZone.style.display = "none";
+        extractBtn.disabled = false;
+        errorEl.style.display = "none";
+      }
+
+      function clearFile() {
+        selectedFile = null;
+        fileInput.value = "";
+        filePreview.classList.remove("visible");
+        dropZone.style.display = "";
+        extractBtn.disabled = true;
+      }
+
+      dropZone.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files[0]) setFile(fileInput.files[0]);
+      });
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("drag-over");
+      });
+      dropZone.addEventListener("dragleave", () =>
+        dropZone.classList.remove("drag-over"),
+      );
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("drag-over");
+        if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+      });
+      removeBtn.addEventListener("click", clearFile);
+
+      // Show/hide Claude panel
+      methodSel.addEventListener("change", () => {
+        claudePanel.classList.toggle("visible", methodSel.value === "claude");
+      });
+
+      // Toggle API key visibility
+      toggleKey.addEventListener("click", () => {
+        const isPassword = apiKeyInput.type === "password";
+        apiKeyInput.type = isPassword ? "text" : "password";
+        toggleKey.textContent = isPassword ? "🙈" : "👁";
+      });
+
+      function animateProgress(target, duration) {
+        let start = null;
+        const current = parseFloat(progressBar.style.width) || 0;
+        function step(ts) {
+          if (!start) start = ts;
+          const progress = Math.min((ts - start) / duration, 1);
+          progressBar.style.width =
+            current + (target - current) * progress + "%";
+          if (progress < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      }
+
+      extractBtn.addEventListener("click", async () => {
+        if (!selectedFile) return;
+
+        const method = methodSel.value;
+        const lang = document.getElementById("language").value;
+        const apiKey = apiKeyInput.value.trim();
+
+        if (method === "claude" && !apiKey) {
+          errorEl.style.display = "block";
+          errorEl.textContent =
+            "⚠ Please enter your Anthropic API key to use Claude Vision.";
+          return;
+        }
+
+        const form = new FormData();
+        form.append("file", selectedFile);
+        form.append("language", lang);
+        form.append("method", method);
+        if (method === "claude") form.append("api_key", apiKey);
+
+        statusEl.style.display = "block";
+        errorEl.style.display = "none";
+        resultEl.style.display = "none";
+        extractBtn.disabled = true;
+        progressBar.style.width = "0%";
+
+        const isClaude = method === "claude";
+        statusText.textContent = isClaude
+          ? "Sending to Claude AI..."
+          : "Uploading file...";
+        animateProgress(20, 400);
+
+        setTimeout(() => {
+          statusText.textContent = isClaude
+            ? "Claude is analyzing the table..."
+            : "Analyzing document...";
+          animateProgress(50, 800);
+        }, 600);
+        setTimeout(() => {
+          statusText.textContent = isClaude
+            ? "Claude is extracting data..."
+            : "Extracting table data...";
+          animateProgress(75, 1000);
+        }, 2000);
+
+        try {
+          const res = await fetch("/extract", { method: "POST", body: form });
+          const data = await res.json();
+          animateProgress(100, 300);
+
+          if (!res.ok || data.error)
+            throw new Error(data.error || "Unknown error");
+
+          setTimeout(() => {
+            statusEl.style.display = "none";
+            resultEl.style.display = "block";
+
+            const methodLabel =
+              {
+                native: "Native PDF",
+                ocr: "Tesseract OCR",
+                claude: "✨ Claude Vision",
+              }[data.method] || data.method;
+
+            resultMeta.innerHTML = `
+              Tables found: <span>${data.tables}</span><br>
+              Method: <span>${methodLabel}</span><br>
+              Language: <span>${data.language}</span><br>
+              ${data.method === "claude" ? '<br><small style="color:#f5a623">⚠ For tables with merged or multi-level headers, please verify column alignment in Excel.</small>' : ""}
+            `;
+            downloadLink.href = "/download/" + data.file;
+            downloadLink.download = "extracted_table.xlsx";
+          }, 500);
+        } catch (err) {
+          animateProgress(0, 200);
+          setTimeout(() => {
+            statusEl.style.display = "none";
+            errorEl.style.display = "block";
+            errorEl.textContent = "⚠ " + (err.message || "Extraction failed");
+            extractBtn.disabled = false;
+          }, 400);
+        }
+      });
+
+      resetBtn.addEventListener("click", () => {
+        clearFile();
+        resultEl.style.display = "none";
+        statusEl.style.display = "none";
+        errorEl.style.display = "none";
+      });
+
+      document.getElementById("clear-btn").addEventListener("click", () => {
+        clearFile();
+        resultEl.style.display = "none";
+        statusEl.style.display = "none";
+        errorEl.style.display = "none";
+        apiKeyInput.value = "";
+        methodSel.selectedIndex = 0;
+        claudePanel.classList.remove("visible");
+        document.getElementById("language").selectedIndex = 0;
+      });
+    </script>
+  </body>
+</html>
